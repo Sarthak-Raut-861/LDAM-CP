@@ -71,7 +71,7 @@ export const ActiveRemindersFeed: React.FC = () => {
 
         {/* Test Alert Button */}
         <button
-          onClick={() => triggerTestReminder(deviceStatus.activeLed ? 0 : 21)}
+          onClick={() => triggerTestReminder(21)}
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500/20 to-rose-600/20 hover:from-rose-500/30 hover:to-rose-600/30 border border-rose-500/40 text-rose-300 hover:text-white text-xs font-bold shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
         >
           <BellRing className="w-3.5 h-3.5 text-rose-400" />
@@ -129,7 +129,8 @@ export const ActiveRemindersFeed: React.FC = () => {
       {/* Reminder List */}
       <div className="space-y-3">
         {filteredReminders.map((reminder) => {
-          const isLedFlashing = deviceStatus.activeLed === reminder.ledId;
+          const activeLeds = deviceStatus.activeLeds || (deviceStatus.activeLed ? [deviceStatus.activeLed] : []);
+          const isLedFlashing = activeLeds.includes(reminder.ledId);
           const isAck = reminder.status === 'acknowledged';
           const isMissed = reminder.status === 'missed';
 

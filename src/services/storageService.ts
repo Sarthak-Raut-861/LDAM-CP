@@ -17,7 +17,7 @@ import {
   INITIAL_USER_SETTINGS 
 } from '@/lib/defaultData';
 import { database, isRealFirebaseConfigured } from '@/lib/firebase';
-import { ref, set, get, onValue } from 'firebase/database';
+import { ref, set, update, get, onValue } from 'firebase/database';
 import { formatScheduleForEsp32 } from '@/services/esp32Contract';
 
 const KEYS = {
@@ -319,12 +319,15 @@ class StorageService {
 
     this.saveReminders(reminders);
 
-    // If this reminder is the one currently active on the device, turn off active LED
+    // If this reminder is active on the device, remove only its LED from activeLeds
     const device = this.getDeviceStatus();
-    if (device.activeLed === reminders[index].ledId) {
+    const currentList = device.activeLeds ? [...device.activeLeds] : (device.activeLed ? [device.activeLed] : []);
+    if (currentList.includes(reminders[index].ledId)) {
+      const nextList = currentList.filter(id => id !== reminders[index].ledId);
       this.saveDeviceStatus({
         ...device,
-        activeLed: null,
+        activeLeds: nextList,
+        activeLed: nextList.length > 0 ? nextList[nextList.length - 1] : null,
       });
     }
 
@@ -362,20 +365,38 @@ class StorageService {
     }
   }
 
+  syncLocalActiveLeds(activeLeds: number[], primaryActiveLed: number | null): void {
+    if (!this.isClient()) return;
+    try {
+      const current = this.getDeviceStatus();
+      const updated: DeviceTelemetry = {
+        ...current,
+        activeLed: primaryActiveLed,
+        activeLeds,
+      };
+      localStorage.setItem(KEYS.DEVICE, JSON.stringify(updated));
+    } catch {
+      // ignore cache errors
+    }
+  }
+
   saveDeviceStatus(status: DeviceTelemetry): void {
     if (!this.isClient()) return;
     try {
       localStorage.setItem(KEYS.DEVICE, JSON.stringify(status));
       if (isRealFirebaseConfigured && database) {
-        set(ref(database, 'deviceSyncStatus'), status).catch(console.error);
         const activeList = status.activeLeds && status.activeLeds.length > 0
           ? status.activeLeds
           : (status.activeLed ? [status.activeLed] : []);
         const payloadForActiveLed = activeList.length === 0
           ? null
           : (activeList.length === 1 ? activeList[0] : activeList);
-        set(ref(database, 'deviceSyncStatus/activeLed'), payloadForActiveLed).catch(console.error);
-        set(ref(database, 'deviceSyncStatus/activeLeds'), activeList).catch(console.error);
+
+        set(ref(database, 'deviceSyncStatus'), {
+          ...status,
+          activeLed: payloadForActiveLed,
+          activeLeds: activeList,
+        }).catch(console.error);
       }
     } catch (err) {
       console.error('Failed to save device status', err);
@@ -384,7 +405,6 @@ class StorageService {
 
   triggerDeviceScheduleSync(): Promise<DeviceTelemetry> {
     const currentSchedule = this.getSchedule();
-    const currentDevice = this.getDeviceStatus();
 
     // Push normalized ESP32 28-slot payload to Firebase
     if (isRealFirebaseConfigured && database) {
@@ -397,8 +417,9 @@ class StorageService {
     return new Promise((resolve) => {
       // Simulate network round-trip to ESP32 DevKit V1
       setTimeout(() => {
+        const latestDevice = this.getDeviceStatus();
         const updated: DeviceTelemetry = {
-          ...currentDevice,
+          ...latestDevice,
           lastSeen: new Date().toISOString(),
           lastSyncedVersion: currentSchedule.version,
           currentCloudVersion: currentSchedule.version,
@@ -412,9 +433,15 @@ class StorageService {
     });
   }
 
-  simulateHardwareTrigger(ledId: number): void {
+  simulateHardwareTrigger(ledId: number, currentActiveLeds?: number[]): DeviceTelemetry {
     const device = this.getDeviceStatus();
-    let activeList = device.activeLeds ? [...device.activeLeds] : (device.activeLed ? [device.activeLed] : []);
+    if (!ledId || ledId <= 0) {
+      return device;
+    }
+
+    let activeList = currentActiveLeds
+      ? [...currentActiveLeds]
+      : (device.activeLeds ? [...device.activeLeds] : (device.activeLed ? [device.activeLed] : []));
 
     if (ledId >= 30 && ledId <= 36) {
       const dayIdx = ledId - 30;
@@ -427,26 +454,71 @@ class StorageService {
           if (!activeList.includes(id)) activeList.push(id);
         });
       }
-    } else {
+    } else if (ledId >= 1 && ledId <= 28) {
       if (activeList.includes(ledId)) {
         activeList = activeList.filter(id => id !== ledId);
       } else {
         activeList.push(ledId);
       }
     }
-    activeList.sort((a, b) => a - b);
 
-    device.activeLeds = activeList;
-    device.activeLed = activeList.length > 0 ? activeList[activeList.length - 1] : null;
-    device.lastSeen = new Date().toISOString();
-    this.saveDeviceStatus(device);
+    activeList = Array.from(new Set(activeList.filter(n => n > 0 && n <= 28))).sort((a, b) => a - b);
+
+    const updatedDevice: DeviceTelemetry = {
+      ...device,
+      activeLeds: activeList,
+      activeLed: activeList.length > 0 ? activeList[activeList.length - 1] : null,
+      lastSeen: new Date().toISOString(),
+    };
+
+    if (this.isClient()) {
+      try {
+        localStorage.setItem(KEYS.DEVICE, JSON.stringify(updatedDevice));
+      } catch {
+        // ignore cache errors
+      }
+    }
+
+    if (isRealFirebaseConfigured && database) {
+      const payloadForActiveLed = activeList.length === 0
+        ? null
+        : (activeList.length === 1 ? activeList[0] : activeList);
+      update(ref(database, 'deviceSyncStatus'), {
+        activeLed: payloadForActiveLed,
+        activeLeds: activeList,
+        lastSeen: updatedDevice.lastSeen,
+      }).catch(console.error);
+    }
+
+    return updatedDevice;
   }
 
-  clearHardwareTrigger(): void {
+  clearHardwareTrigger(): DeviceTelemetry {
     const device = this.getDeviceStatus();
-    device.activeLed = null;
-    device.activeLeds = [];
-    this.saveDeviceStatus(device);
+    const updatedDevice: DeviceTelemetry = {
+      ...device,
+      activeLed: null,
+      activeLeds: [],
+      lastSeen: new Date().toISOString(),
+    };
+
+    if (this.isClient()) {
+      try {
+        localStorage.setItem(KEYS.DEVICE, JSON.stringify(updatedDevice));
+      } catch {
+        // ignore cache errors
+      }
+    }
+
+    if (isRealFirebaseConfigured && database) {
+      update(ref(database, 'deviceSyncStatus'), {
+        activeLed: null,
+        activeLeds: [],
+        lastSeen: updatedDevice.lastSeen,
+      }).catch(console.error);
+    }
+
+    return updatedDevice;
   }
 
   // --- SETTINGS ---

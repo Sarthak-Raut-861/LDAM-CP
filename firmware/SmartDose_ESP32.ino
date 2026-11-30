@@ -239,7 +239,7 @@ void acknowledgePhysicalAlert() {
     httpTel.begin(secureClient, TELEMETRY_ENDPOINT);
     httpTel.setTimeout(2500);
     httpTel.addHeader("Content-Type", "application/json");
-    httpTel.PATCH("{\"activeLed\":null,\"lastAckSource\":\"hardware_button\"}");
+    httpTel.PATCH("{\"activeLed\":null,\"activeLeds\":[],\"lastAckSource\":\"hardware_button\"}");
     httpTel.end();
   }
 }
@@ -287,6 +287,38 @@ void fetchScheduleFromCloud() {
   http.end();
 }
 
+void setLedBitInMask(byte mask[], int led, int& count) {
+  if (led >= 1 && led <= NUM_LEDS) {
+    int ic = (led - 1) / 8;
+    int bitPos = (led - 1) % 8;
+    mask[ic] |= (1 << bitPos);
+    count++;
+  }
+}
+
+void applyMultiLedBitmask(const byte nextLedData[], int count, const char* sourceLabel) {
+  if (count <= 0) {
+    if (activeLedIndex != -1) {
+      Serial.println("[DEMO] Web command: Turn OFF all LEDs");
+      allOff();
+    }
+    return;
+  }
+
+  bool changed = (activeLedIndex != 999);
+  for (int i = 0; i < NUM_IC; i++) {
+    if (ledData[i] != nextLedData[i]) changed = true;
+    ledData[i] = nextLedData[i];
+  }
+
+  if (changed) {
+    updateRegisters();
+    activeLedIndex = 999;
+    alarmStartTime = millis();
+    Serial.printf("[DEMO SUCCESS] >>> Web command (%s): Multi-LED active (%d LEDs ON) <<<\n", sourceLabel, count);
+  }
+}
+
 void pollLiveDemoLed() {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -320,46 +352,28 @@ void pollLiveDemoLed() {
       if (!err) {
         if (doc.is<JsonArray>()) {
           JsonArray arr = doc.as<JsonArray>();
-          for (int i = 0; i < NUM_IC; i++) ledData[i] = 0;
+          byte nextLedData[NUM_IC] = {0};
           int count = 0;
           for (JsonVariant v : arr) {
-            int led = v.as<int>();
-            if (led >= 1 && led <= 28) {
-              int ic = (led - 1) / 8;
-              int bitPos = (led - 1) % 8;
-              ledData[ic] |= (1 << bitPos);
-              count++;
-            }
+            setLedBitInMask(nextLedData, v.as<int>(), count);
           }
-          updateRegisters();
-          activeLedIndex = (count > 0) ? 999 : -1;
-          alarmStartTime = millis();
-          Serial.printf("[DEMO SUCCESS] >>> Web command: Multi-LED active (%d LEDs ON) <<<\n", count);
+          applyMultiLedBitmask(nextLedData, count, "Array");
         } else if (doc.is<JsonObject>()) {
           JsonObject obj = doc.as<JsonObject>();
-          for (int i = 0; i < NUM_IC; i++) ledData[i] = 0;
+          byte nextLedData[NUM_IC] = {0};
           int count = 0;
           for (JsonPair p : obj) {
-            int led = p.value().as<int>();
-            if (led >= 1 && led <= 28) {
-              int ic = (led - 1) / 8;
-              int bitPos = (led - 1) % 8;
-              ledData[ic] |= (1 << bitPos);
-              count++;
-            }
+            setLedBitInMask(nextLedData, p.value().as<int>(), count);
           }
           if (count > 0) {
-            updateRegisters();
-            activeLedIndex = 999;
-            alarmStartTime = millis();
-            Serial.printf("[DEMO SUCCESS] >>> Web command: Multi-LED active from Obj (%d LEDs ON) <<<\n", count);
+            applyMultiLedBitmask(nextLedData, count, "Object");
           } else if (doc.containsKey("activeLed")) {
             if (doc["activeLed"].isNull()) {
               targetLed = 0;
             } else {
               targetLed = doc["activeLed"].as<int>();
             }
-          } else {
+          } else if (activeLedIndex != -1) {
             allOff();
           }
         } else if (doc.is<int>()) {
@@ -453,6 +467,7 @@ void loop() {
             scheduleTable[i].dayIndex == todayDayIndex &&
             scheduleTable[i].hour == now.hour() &&
             scheduleTable[i].minute == now.minute() &&
+            activeLedIndex != 999 &&
             activeLedIndex != scheduleTable[i].ledId) {
 
           Serial.printf("[ALARM] Scheduled LED #%d triggered at %02d:%02d\n",

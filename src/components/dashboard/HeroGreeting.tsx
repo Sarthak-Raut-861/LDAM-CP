@@ -46,8 +46,18 @@ export const HeroGreeting: React.FC = () => {
     }
   }
 
-  // Details if an LED or day sequence is active
-  const getActiveLedInfo = (id: number | null) => {
+  // Details if one or more LEDs or a day sequence are active
+  const activeLeds = deviceStatus.activeLeds || (deviceStatus.activeLed ? [deviceStatus.activeLed] : []);
+
+  const getActiveLedInfo = (ids: number[], primaryId: number | null) => {
+    if (ids.length > 1) {
+      return {
+        id: primaryId || ids[0],
+        label: `${ids.length} LEDs ACTIVE`,
+        subtext: `Active Output Channels: #${ids.join(', #')} across 4x 74HC595 Shift Registers`,
+      };
+    }
+    const id = ids[0] ?? primaryId;
     if (!id) return null;
     if (id >= 1 && id <= 28) {
       return {
@@ -75,7 +85,7 @@ export const HeroGreeting: React.FC = () => {
     return null;
   };
 
-  const activeDetails = getActiveLedInfo(deviceStatus.activeLed);
+  const activeDetails = getActiveLedInfo(activeLeds, deviceStatus.activeLed);
 
   return (
     <div className="space-y-4">

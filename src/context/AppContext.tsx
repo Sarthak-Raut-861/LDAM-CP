@@ -75,25 +75,22 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 function parseActiveLedsFromFirebase(val: any): number[] {
+  let raw: number[] = [];
   if (val === null || val === undefined || val === '' || val === 0 || val === '0' || val === 'null') {
     return [];
-  }
-  if (typeof val === 'number') {
-    return val > 0 ? [val] : [];
-  }
-  if (Array.isArray(val)) {
-    return val.map(Number).filter(n => !isNaN(n) && n > 0);
-  }
-  if (typeof val === 'object') {
+  } else if (typeof val === 'number') {
+    raw = [val];
+  } else if (Array.isArray(val)) {
+    raw = val.map(Number);
+  } else if (typeof val === 'object') {
     if (val.activeLeds) {
       return parseActiveLedsFromFirebase(val.activeLeds);
     }
-    return Object.values(val).map(Number).filter(n => !isNaN(n) && n > 0);
+    raw = Object.values(val).map(Number);
+  } else if (typeof val === 'string') {
+    raw = val.split(',').map(s => Number(s.trim()));
   }
-  if (typeof val === 'string') {
-    return val.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
-  }
-  return [];
+  return Array.from(new Set(raw.filter(n => !isNaN(n) && n > 0))).sort((a, b) => a - b);
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -125,6 +122,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const val = snapshot.val();
         const parsedActiveLeds = parseActiveLedsFromFirebase(val);
         const primaryActiveLed = parsedActiveLeds.length > 0 ? parsedActiveLeds[parsedActiveLeds.length - 1] : null;
+
+        storageService.syncLocalActiveLeds(parsedActiveLeds, primaryActiveLed);
 
         setDeviceStatus((prev) => {
           const prevList = prev.activeLeds || (prev.activeLed ? [prev.activeLed] : []);
@@ -322,26 +321,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const triggerTestReminder = (ledId: number) => {
-    storageService.simulateHardwareTrigger(ledId);
-    setDeviceStatus(storageService.getDeviceStatus());
-    if (settings.soundAlerts) {
-      soundFx.playAlert();
+    if (!ledId || ledId <= 0) {
+      toggleSimulatedActiveLed(null);
+      return;
     }
-    addToast({
-      type: 'warning',
-      title: `Hardware Alert: LED ${ledId} Active!`,
-      message: `Physical LED ${ledId} is flashing on the dispenser unit.`,
-    });
+    toggleSimulatedActiveLed(ledId);
   };
 
   const toggleSimulatedActiveLed = (ledId: number | null) => {
     if (ledId === null) {
-      storageService.clearHardwareTrigger();
-      // Send to server route for ESP32 polling
+      const updated = storageService.clearHardwareTrigger();
+      setDeviceStatus(updated);
       fetch('/api/esp32/active-led', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ledId: null, activeLeds: [] }),
+        body: JSON.stringify({ ledId: null, activeLeds: [], skipFirebaseWrite: isRealFirebaseConfigured }),
       }).catch(() => {});
       addToast({
         type: 'info',
@@ -350,35 +344,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         duration: 2500,
       });
     } else {
-      storageService.simulateHardwareTrigger(ledId);
-      const updated = storageService.getDeviceStatus();
+      const updated = storageService.simulateHardwareTrigger(ledId);
+      setDeviceStatus(updated);
       const currentList = updated.activeLeds || (updated.activeLed ? [updated.activeLed] : []);
-      const isNowActive = currentList.includes(ledId);
+      const isDayCode = ledId >= 30 && ledId <= 36;
+      const dayIdx = isDayCode ? ledId - 30 : -1;
+      const dayLeds = isDayCode ? [dayIdx * 4 + 1, dayIdx * 4 + 2, dayIdx * 4 + 3, dayIdx * 4 + 4] : [];
+      const isNowActive = isDayCode
+        ? dayLeds.every(id => currentList.includes(id))
+        : currentList.includes(ledId);
 
-      // Send to server route for ESP32 polling
       fetch('/api/esp32/active-led', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           ledId: updated.activeLed,
-          activeLeds: currentList 
+          activeLeds: currentList,
+          skipFirebaseWrite: isRealFirebaseConfigured,
         }),
       }).catch(() => {});
 
       if (settings.soundAlerts && isNowActive) {
         soundFx.playAlert();
       }
-      
+
       const dayNamesList = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
       let title = isNowActive ? `LED #${ledId} Turned ON` : `LED #${ledId} Turned OFF`;
-      let message = isNowActive 
+      let message = isNowActive
         ? `${currentList.length} LED${currentList.length === 1 ? '' : 's'} active on dispenser hardware.`
         : `LED #${ledId} turned off. ${currentList.length} LED${currentList.length === 1 ? '' : 's'} remaining active.`;
-      
-      if (ledId >= 30 && ledId <= 36) {
-        const dName = dayNamesList[ledId - 30];
+
+      if (isDayCode) {
+        const dName = dayNamesList[dayIdx];
         title = `Physical Alert: ${dName} LEDs Toggled`;
-        message = `Compartment LEDs for ${dName} updated on dispenser.`;
+        message = `Compartment LEDs for ${dName} ${isNowActive ? 'turned ON' : 'turned OFF'} (${currentList.length} active total).`;
       }
 
       addToast({
@@ -388,7 +387,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         duration: 2500,
       });
     }
-    setDeviceStatus(storageService.getDeviceStatus());
   };
 
   const toggleDevicePower = () => {
