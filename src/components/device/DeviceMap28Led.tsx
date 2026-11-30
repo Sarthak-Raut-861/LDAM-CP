@@ -244,7 +244,7 @@ export const DeviceMap28Led: React.FC = () => {
                     const slotKey = `${day}_${slot}`;
                     const slotData = schedule.slots[slotKey];
                     const isEnabled = Boolean(slotData?.enabled);
-                    const isLit = activeLeds.includes(ledId);
+                    const isLit = activeLeds.includes(ledId) || activeLeds.includes(30 + DAYS_OF_WEEK.indexOf(day));
                     const slotTime = slotData?.reminderTime || (slot === 'morning' ? '08:00' : slot === 'noon' ? '13:00' : slot === 'evening' ? '18:30' : '21:30');
 
                     return (
@@ -257,7 +257,7 @@ export const DeviceMap28Led: React.FC = () => {
                             ? 'bg-rose-50 dark:bg-rose-950/80 border-rose-500 shadow-glow-red ring-2 ring-rose-400 scale-102 z-10'
                             : isEnabled
                             ? 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-teal-400 hover:shadow-xs'
-                            : 'bg-slate-50/40 dark:bg-slate-900 border-slate-100 dark:border-slate-800 opacity-60'
+                            : 'bg-slate-50/40 dark:bg-slate-900 border-slate-100 dark:border-slate-800 hover:border-slate-600'
                         }`}
                         title={`Click to turn ${isLit ? 'OFF' : 'ON'} LED #${ledId} (${day} ${slot} - ${slotTime})`}
                       >
@@ -265,7 +265,7 @@ export const DeviceMap28Led: React.FC = () => {
                         <div
                           className={`w-3.5 h-3.5 rounded-full border transition-all ${
                             isLit
-                              ? 'bg-rose-500 border-rose-300 shadow-glow-red animate-led-blink'
+                              ? 'bg-rose-500 border-rose-300 shadow-glow-red animate-led-blink ring-2 ring-rose-300'
                               : isEnabled
                               ? 'bg-teal-500 border-teal-300'
                               : 'bg-slate-300 dark:bg-slate-700 border-slate-400'
@@ -277,8 +277,8 @@ export const DeviceMap28Led: React.FC = () => {
                           #{ledId}
                         </span>
 
-                        <span className="text-[9px] text-slate-400 truncate w-full block">
-                          {isLit ? 'ON' : slotTime}
+                        <span className={`text-[9px] truncate w-full block ${isLit ? 'text-rose-400 font-bold' : 'text-slate-400'}`}>
+                          {isLit ? '● ON' : slotTime}
                         </span>
                       </button>
                     );

@@ -368,10 +368,14 @@ class StorageService {
       localStorage.setItem(KEYS.DEVICE, JSON.stringify(status));
       if (isRealFirebaseConfigured && database) {
         set(ref(database, 'deviceSyncStatus'), status).catch(console.error);
-        const payloadForActiveLed = (status.activeLeds && status.activeLeds.length > 1)
+        const activeList = status.activeLeds && status.activeLeds.length > 0
           ? status.activeLeds
-          : (status.activeLeds && status.activeLeds.length === 1 ? status.activeLeds[0] : status.activeLed);
+          : (status.activeLed ? [status.activeLed] : []);
+        const payloadForActiveLed = activeList.length === 0
+          ? null
+          : (activeList.length === 1 ? activeList[0] : activeList);
         set(ref(database, 'deviceSyncStatus/activeLed'), payloadForActiveLed).catch(console.error);
+        set(ref(database, 'deviceSyncStatus/activeLeds'), activeList).catch(console.error);
       }
     } catch (err) {
       console.error('Failed to save device status', err);
@@ -412,10 +416,23 @@ class StorageService {
     const device = this.getDeviceStatus();
     let activeList = device.activeLeds ? [...device.activeLeds] : (device.activeLed ? [device.activeLed] : []);
 
-    if (activeList.includes(ledId)) {
-      activeList = activeList.filter(id => id !== ledId);
+    if (ledId >= 30 && ledId <= 36) {
+      const dayIdx = ledId - 30;
+      const dayLeds = [dayIdx * 4 + 1, dayIdx * 4 + 2, dayIdx * 4 + 3, dayIdx * 4 + 4];
+      const allActive = dayLeds.every(id => activeList.includes(id));
+      if (allActive) {
+        activeList = activeList.filter(id => !dayLeds.includes(id));
+      } else {
+        dayLeds.forEach(id => {
+          if (!activeList.includes(id)) activeList.push(id);
+        });
+      }
     } else {
-      activeList.push(ledId);
+      if (activeList.includes(ledId)) {
+        activeList = activeList.filter(id => id !== ledId);
+      } else {
+        activeList.push(ledId);
+      }
     }
     activeList.sort((a, b) => a - b);
 

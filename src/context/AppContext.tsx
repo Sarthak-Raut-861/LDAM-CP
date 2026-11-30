@@ -74,6 +74,28 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+function parseActiveLedsFromFirebase(val: any): number[] {
+  if (val === null || val === undefined || val === '' || val === 0 || val === '0' || val === 'null') {
+    return [];
+  }
+  if (typeof val === 'number') {
+    return val > 0 ? [val] : [];
+  }
+  if (Array.isArray(val)) {
+    return val.map(Number).filter(n => !isNaN(n) && n > 0);
+  }
+  if (typeof val === 'object') {
+    if (val.activeLeds) {
+      return parseActiveLedsFromFirebase(val.activeLeds);
+    }
+    return Object.values(val).map(Number).filter(n => !isNaN(n) && n > 0);
+  }
+  if (typeof val === 'string') {
+    return val.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+  }
+  return [];
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [schedule, setSchedule] = useState<WeeklySchedule>(storageService.getSchedule());
@@ -101,21 +123,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const activeLedRef = ref(database, 'deviceSyncStatus/activeLed');
       const unsubscribe = onValue(activeLedRef, (snapshot) => {
         const val = snapshot.val();
-        let parsedActiveLeds: number[] = [];
-        let primaryActiveLed: number | null = null;
+        const parsedActiveLeds = parseActiveLedsFromFirebase(val);
+        const primaryActiveLed = parsedActiveLeds.length > 0 ? parsedActiveLeds[parsedActiveLeds.length - 1] : null;
 
-        if (Array.isArray(val)) {
-          parsedActiveLeds = val.map(Number).filter(n => !isNaN(n));
-          primaryActiveLed = parsedActiveLeds.length > 0 ? parsedActiveLeds[parsedActiveLeds.length - 1] : null;
-        } else if (typeof val === 'number') {
-          primaryActiveLed = val;
-          parsedActiveLeds = [val];
-        } else {
-          primaryActiveLed = null;
-          parsedActiveLeds = [];
-        }
-        
         setDeviceStatus((prev) => {
+          const prevList = prev.activeLeds || (prev.activeLed ? [prev.activeLed] : []);
+          const isSame = prevList.length === parsedActiveLeds.length && 
+            prevList.every((id, idx) => id === parsedActiveLeds[idx]);
+          if (isSame && prev.activeLed === primaryActiveLed) return prev;
+
           return {
             ...prev,
             activeLed: primaryActiveLed,

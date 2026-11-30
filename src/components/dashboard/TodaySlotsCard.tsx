@@ -21,6 +21,11 @@ import Link from 'next/link';
 export const TodaySlotsCard: React.FC = () => {
   const { todayDay, schedule, reminders, acknowledgeReminder, deviceStatus, toggleSimulatedActiveLed, settings } = useApp();
 
+  const activeLeds = deviceStatus.activeLeds || (deviceStatus.activeLed ? [deviceStatus.activeLed] : []);
+  const todayIdx = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(todayDay);
+  const todayLeds = [todayIdx * 4 + 1, todayIdx * 4 + 2, todayIdx * 4 + 3, todayIdx * 4 + 4];
+  const isTodayAllActive = activeLeds.includes(30 + todayIdx) || todayLeds.every(id => activeLeds.includes(id));
+
   const getSlotIcon = (slot: SlotName) => {
     switch (slot) {
       case 'morning': return <Sunrise className="w-4 h-4 text-amber-500" />;
@@ -45,18 +50,17 @@ export const TodaySlotsCard: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              const dayIdx = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(todayDay);
-              const targetCode = 30 + dayIdx;
-              toggleSimulatedActiveLed(deviceStatus.activeLed === targetCode ? null : targetCode);
+              const targetCode = 30 + todayIdx;
+              toggleSimulatedActiveLed(targetCode);
             }}
             className={`text-xs px-3 py-1.5 rounded-xl border font-semibold flex items-center gap-1.5 transition-all ${
-              deviceStatus.activeLed === (30 + ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(todayDay))
-                ? 'bg-rose-500/10 border-rose-500/40 text-rose-500 shadow-2xs'
+              isTodayAllActive
+                ? 'bg-rose-500 text-white border-rose-600 shadow-glow-red animate-pulse'
                 : 'border-amber-400/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 shadow-2xs'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            {deviceStatus.activeLed === (30 + ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(todayDay))
+            <Sparkles className={`w-3.5 h-3.5 ${isTodayAllActive ? 'text-white' : 'text-amber-500'}`} />
+            {isTodayAllActive
               ? 'Turn Off All 4'
               : `Light All 4 (${todayDay.slice(0, 3)})`}
           </button>
@@ -152,7 +156,9 @@ export const TodaySlotsCard: React.FC = () => {
                   </>
                 ) : (
                   <div className="h-full flex items-center justify-center">
-                    <p className="text-[11px] text-slate-400 italic">Slot disabled</p>
+                    <p className={`text-[11px] italic ${isLedActive ? 'text-rose-400 font-bold' : 'text-slate-400'}`}>
+                      {isLedActive ? '● Physical LED Active' : 'Slot disabled'}
+                    </p>
                   </div>
                 )}
               </div>

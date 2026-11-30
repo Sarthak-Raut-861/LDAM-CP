@@ -4,6 +4,7 @@ const RTDB_URL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL || 'https://ldam-
 
 // Active LED state for physical ESP32 controller
 let currentActiveLed: number | null = null;
+let currentActiveLeds: number[] = [];
 let lastActivatedAt: string | null = null;
 
 export async function GET() {
@@ -16,8 +17,16 @@ export async function GET() {
       const val = await res.json();
       if (typeof val === 'number') {
         currentActiveLed = val;
+        currentActiveLeds = [val];
+      } else if (Array.isArray(val)) {
+        currentActiveLeds = val.map(Number).filter(n => !isNaN(n) && n > 0);
+        currentActiveLed = currentActiveLeds.length > 0 ? currentActiveLeds[currentActiveLeds.length - 1] : null;
+      } else if (typeof val === 'object' && val !== null) {
+        currentActiveLeds = Object.values(val).map(Number).filter(n => !isNaN(n) && n > 0);
+        currentActiveLed = currentActiveLeds.length > 0 ? currentActiveLeds[currentActiveLeds.length - 1] : null;
       } else if (val === null) {
         currentActiveLed = null;
+        currentActiveLeds = [];
       }
     }
   } catch {
@@ -26,6 +35,7 @@ export async function GET() {
 
   return NextResponse.json({
     activeLed: currentActiveLed,
+    activeLeds: currentActiveLeds,
     lastActivatedAt,
     shiftRegister: currentActiveLed ? Math.floor((currentActiveLed - 1) / 8) + 1 : null,
     bitIndex: currentActiveLed ? (currentActiveLed - 1) % 8 : null,

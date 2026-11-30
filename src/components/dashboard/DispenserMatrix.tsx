@@ -153,12 +153,12 @@ export const DispenserMatrix: React.FC = () => {
                           onClick={() => toggleSimulatedActiveLed(ledId)}
                           className={`w-full p-2 rounded-lg border text-left transition-all flex items-center justify-between ${
                             active
-                              ? 'bg-rose-500 text-white border-rose-600 shadow-glow-red animate-pulse'
+                              ? 'bg-rose-500 text-white border-rose-600 shadow-glow-red ring-2 ring-rose-300 animate-pulse'
                               : isEnabled
                               ? 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-teal-400'
-                              : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/40 dark:border-slate-800 text-slate-400 opacity-60'
+                              : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/40 dark:border-slate-800 text-slate-400 hover:border-slate-600'
                           }`}
-                          title={`LED #${ledId} (${day} ${slot}): ${slotData?.medicineName || 'Disabled'}`}
+                          title={`LED #${ledId} (${day} ${slot}): Click to turn ${active ? 'OFF' : 'ON'}`}
                         >
                           <div className="truncate mr-1">
                             <div className="flex items-center gap-1">
@@ -169,14 +169,14 @@ export const DispenserMatrix: React.FC = () => {
                                 {SLOT_LABELS[slot].label}
                               </span>
                             </div>
-                            <span className={`text-[10px] block truncate ${active ? 'text-rose-100' : 'text-slate-400'}`}>
-                              {isEnabled ? slotData?.medicineName : 'Empty'}
+                            <span className={`text-[10px] block truncate ${active ? 'text-rose-100 font-bold' : 'text-slate-400'}`}>
+                              {active ? '● LED ACTIVE (ON)' : (isEnabled ? slotData?.medicineName : 'Empty')}
                             </span>
                           </div>
 
                           <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                             active 
-                              ? 'bg-white shadow-sm' 
+                              ? 'bg-white shadow-sm ring-2 ring-white animate-ping' 
                               : isEnabled 
                               ? 'bg-teal-500' 
                               : 'bg-slate-300 dark:bg-slate-700'

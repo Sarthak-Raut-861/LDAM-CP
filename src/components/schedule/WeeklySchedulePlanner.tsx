@@ -200,21 +200,28 @@ export const WeeklySchedulePlanner: React.FC = () => {
                     );
                   })()}
 
-                  <button
-                    onClick={() => {
-                      const dayIdx = DAYS_OF_WEEK.indexOf(day);
-                      const targetCode = 30 + dayIdx;
-                      toggleSimulatedActiveLed(deviceStatus.activeLed === targetCode ? null : targetCode);
-                    }}
-                    className={`text-[11px] px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1 transition-all ${
-                      deviceStatus.activeLed === (30 + DAYS_OF_WEEK.indexOf(day))
-                        ? 'bg-rose-500/10 border-rose-500/40 text-rose-500'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Layers className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                    {deviceStatus.activeLed === (30 + DAYS_OF_WEEK.indexOf(day)) ? 'Turn Off' : 'Light All 4'}
-                  </button>
+                  {(() => {
+                    const dayIdx = DAYS_OF_WEEK.indexOf(day);
+                    const dayLeds = [dayIdx * 4 + 1, dayIdx * 4 + 2, dayIdx * 4 + 3, dayIdx * 4 + 4];
+                    const activeLeds = deviceStatus.activeLeds || (deviceStatus.activeLed ? [deviceStatus.activeLed] : []);
+                    const isDayAllActive = activeLeds.includes(30 + dayIdx) || dayLeds.every(id => activeLeds.includes(id));
+                    return (
+                      <button
+                        onClick={() => {
+                          const targetCode = 30 + dayIdx;
+                          toggleSimulatedActiveLed(targetCode);
+                        }}
+                        className={`text-[11px] px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1 transition-all ${
+                          isDayAllActive
+                            ? 'bg-rose-500 text-white border-rose-600 shadow-glow-red animate-pulse'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Layers className={`w-3 h-3 ${isDayAllActive ? 'text-white' : 'text-teal-600 dark:text-teal-400'}`} />
+                        {isDayAllActive ? 'Turn Off' : 'Light All 4'}
+                      </button>
+                    );
+                  })()}
 
                   <button
                     onClick={() => {
@@ -299,7 +306,9 @@ export const WeeklySchedulePlanner: React.FC = () => {
                           </>
                         ) : (
                           <div className="h-full flex items-center justify-center">
-                            <span className="text-[11px] text-slate-400 italic">Disabled</span>
+                            <span className={`text-[11px] italic ${isLedActiveOnDevice ? 'text-rose-400 font-bold' : 'text-slate-400'}`}>
+                              {isLedActiveOnDevice ? '● Physical LED Active' : 'Disabled'}
+                            </span>
                           </div>
                         )}
                       </div>

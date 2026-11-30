@@ -335,14 +335,35 @@ void pollLiveDemoLed() {
           activeLedIndex = (count > 0) ? 999 : -1;
           alarmStartTime = millis();
           Serial.printf("[DEMO SUCCESS] >>> Web command: Multi-LED active (%d LEDs ON) <<<\n", count);
+        } else if (doc.is<JsonObject>()) {
+          JsonObject obj = doc.as<JsonObject>();
+          for (int i = 0; i < NUM_IC; i++) ledData[i] = 0;
+          int count = 0;
+          for (JsonPair p : obj) {
+            int led = p.value().as<int>();
+            if (led >= 1 && led <= 28) {
+              int ic = (led - 1) / 8;
+              int bitPos = (led - 1) % 8;
+              ledData[ic] |= (1 << bitPos);
+              count++;
+            }
+          }
+          if (count > 0) {
+            updateRegisters();
+            activeLedIndex = 999;
+            alarmStartTime = millis();
+            Serial.printf("[DEMO SUCCESS] >>> Web command: Multi-LED active from Obj (%d LEDs ON) <<<\n", count);
+          } else if (doc.containsKey("activeLed")) {
+            if (doc["activeLed"].isNull()) {
+              targetLed = 0;
+            } else {
+              targetLed = doc["activeLed"].as<int>();
+            }
+          } else {
+            allOff();
+          }
         } else if (doc.is<int>()) {
           targetLed = doc.as<int>();
-        } else if (doc.containsKey("activeLed")) {
-          if (doc["activeLed"].isNull()) {
-            targetLed = 0;
-          } else {
-            targetLed = doc["activeLed"].as<int>();
-          }
         }
       } else {
         targetLed = payload.toInt();
